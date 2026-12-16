@@ -1,33 +1,129 @@
 <!doctype html>
-<html class="no-js" lang="">
-
+<html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title></title>
-  <link rel="stylesheet" href="css/style.css">
-  <meta name="description" content="">
-
-  <meta property="og:title" content="">
-  <meta property="og:type" content="">
-  <meta property="og:url" content="">
-  <meta property="og:image" content="">
-  <meta property="og:image:alt" content="">
-
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icon.png">
-
-  <link rel="manifest" href="site.webmanifest">
-  <meta name="theme-color" content="#fafafa">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Zap Hop</title>
+<meta name="claude:search" content="A side-scrolling platform game where a small yellow fuzzball jumps over gaps and zaps beetles with lightning bolts. Play with keyboard or touch buttons.">
+<style>
+:root{--bg:#e8eefc;--ink:#1d2147;--btn:#ffd52e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11132b;--ink:#eef0ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11132b;--ink:#eef0ff;color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;user-select:none;-webkit-user-select:none}
+canvas{width:min(100%,900px,150vh);aspect-ratio:2/1;border-radius:8px;touch-action:none}
+#pad{width:min(96%,900px);display:flex;gap:8px}
+button{flex:1;padding:18px 0;border:0;border-radius:14px;background:var(--btn);color:#1d2147;font:700 18px system-ui,sans-serif;touch-action:none}
+p{margin:0;font-size:14px;text-align:center;padding:0 12px}
+</style>
 </head>
-
 <body>
-
-  <!-- Add your site or application content here -->
-  <p>Hello world! This is HTML5 Boilerplate.</p>
-  <script src="js/app.js"></script>
-
+<canvas id="c" width="800" height="400" aria-label="Zap Hop game"></canvas>
+<div id="pad"><button data-k="l">Left</button><button data-k="r">Right</button><button data-k="j">Jump</button><button data-k="z">Zap</button></div>
+<p>Arrows or A/D to move, Space or Up to jump, Z or X to zap.</p>
+<script>
+const g=document.getElementById('c').getContext('2d'),keys={};
+let p,plats,foes,bolts,cam,end,score,lives,state='start',t=0,cool=0,held=false;
+function reset(){
+  p={x:60,y:200,vx:0,vy:0,face:1,on:false,safe:0,jumps:0};
+  plats=[{x:0,y:340,w:500}];foes=[];bolts=[];cam=0;end=500;score=0;lives=3;
+}
+function grow(){
+  while(end<cam+1600){
+    const x=end+70+Math.random()*60,w=240+Math.random()*260,y=290+Math.random()*60;
+    plats.push({x,y,w});end=x+w;
+    foes.push({x:x+w*.7,y,min:x+20,max:x+w-20,v:-1-Math.min(score/400,1.5)});
+    if(Math.random()<.5)plats.push({x:x+60,y:y-95,w:100});
+  }
+}
+function hurt(fell){
+  if(!fell&&p.safe>0)return;
+  lives--;p.safe=90;
+  if(lives<=0){state='over';return}
+  if(fell){const q=plats.find(q=>q.x+q.w>cam+100&&q.y>250);p.x=Math.max(q.x+30,cam+20);p.y=q.y-80;p.vy=0}
+}
+function jump(){
+  if(state!=='play'){reset();state='play';return}
+  if(p.jumps<2){p.vy=p.jumps?-9:-11;p.jumps++;p.on=false}
+}
+function zap(){if(state==='play'&&cool<=0){bolts.push({x:p.x+p.face*18,y:p.y-22,v:p.face*12,life:40});cool=18}}
+function step(){
+  if(state!=='play')return;
+  t++;cool--;p.safe--;
+  if(keys.z)zap();
+  p.vx=((keys.r?1:0)-(keys.l?1:0))*4.5;
+  if(p.vx)p.face=Math.sign(p.vx);
+  p.x=Math.max(cam+16,p.x+p.vx);
+  const prev=p.y;p.vy+=.55;p.y+=p.vy;p.on=false;
+  for(const q of plats)if(p.vy>=0&&prev<=q.y&&p.y>=q.y&&p.x+12>q.x&&p.x-12<q.x+q.w){p.y=q.y;p.vy=0;p.on=true;p.jumps=0}
+  if(!p.on&&!p.jumps)p.jumps=1;
+  if(p.y>460)hurt(true);
+  for(const b of bolts){b.x+=b.v;b.life--}
+  for(const f of foes){
+    f.x+=f.v;if(f.x<f.min||f.x>f.max)f.v*=-1;
+    for(const b of bolts)if(b.life>0&&Math.abs(b.x-f.x)<24&&Math.abs(b.y-(f.y-14))<26){f.dead=true;b.life=0;score+=10}
+    if(!f.dead&&Math.abs(p.x-f.x)<28&&p.y>f.y-28&&p.y<f.y+20)hurt(false);
+  }
+  foes=foes.filter(f=>!f.dead&&f.max>cam);bolts=bolts.filter(b=>b.life>0);
+  plats=plats.filter(q=>q.x+q.w>cam-50);
+  cam=Math.max(cam,p.x-280);grow();
+}
+function oval(x,y,rx,ry,c){g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()}
+function hero(x,y){
+  const f=p.face,s=p.on&&p.vx?Math.sin(t/3)*4:0;
+  const w=Math.sin(t/8)*2;
+  g.lineCap='round';
+  for(const [c,l] of [['#e9a800',22],['#ffe680',8]]){g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(x-f*12,y-10);g.bezierCurveTo(x-f*46,y-8,x-f*44+w,y-62,x-f*18+w,y-52);g.stroke()}
+  oval(x-6+s,y-3,8,4,'#b97700');oval(x+9-s,y-3,8,4,'#b97700');
+  oval(x,y-16,13,15,'#ffd52e');oval(x+f*4,y-14,7,10,'#fff3c4');
+  for(const e of[-3,11]){oval(x+f*e,y-46,5,8,'#ffd52e');oval(x+f*e,y-45,2,5,'#e98a6b');oval(x+f*e,y-55,2,4,'#b97700')}
+  oval(x+f*4,y-32,14,13,'#ffd52e');
+  oval(x+f*12,y-27,9,6,'#fff3c4');
+  oval(x+f*8,y-35,3.5,4.5,'#1d2147');oval(x+f*9,y-37,1.3,1.3,'#fff');
+  oval(x+f*20,y-29,3,2.5,'#6b3b12');
+  g.fillStyle='#fff';g.fillRect(x+f*14-3,y-23,6,5);
+  oval(x+f*9,y-13,6,3.5,'#e9a800');
+}
+function draw(){
+  const sky=g.createLinearGradient(0,0,0,400);
+  sky.addColorStop(0,'#342c78');sky.addColorStop(1,'#e88aa0');
+  g.fillStyle=sky;g.fillRect(0,0,800,400);
+  for(let i=-1;i<5;i++){oval(i*260-(cam*.2)%260,420,190,170,'#5a4a8c');oval(i*200-(cam*.5)%200,430,130,110,'#3d3670')}
+  g.save();g.translate(-cam,0);
+  for(const q of plats){g.fillStyle='#2b2350';g.fillRect(q.x,q.y,q.w,q.y>250?400-q.y:16);g.fillStyle='#5fd39a';g.fillRect(q.x,q.y,q.w,8)}
+  for(const f of foes){oval(f.x,f.y-13,17,13,'#d6455d');oval(f.x+Math.sign(f.v)*14,f.y-15,8,8,'#1d2147');oval(f.x+Math.sign(f.v)*16,f.y-17,2,2,'#fff')}
+  g.strokeStyle='#fff35c';g.lineWidth=4;g.shadowColor='#8ff3ff';g.shadowBlur=14;
+  for(const b of bolts){const d=Math.sign(b.v);g.beginPath();g.moveTo(b.x-d*30,b.y);for(let i=2;i>=0;i--)g.lineTo(b.x-d*i*10,b.y+(i%2?-8:6)*(t%4<2?1:-1));g.stroke()}
+  g.shadowBlur=0;
+  if(p.safe<=0||t%10<5)hero(p.x,p.y);
+  g.restore();
+  g.fillStyle='#fff';g.font='700 20px system-ui';g.textAlign='left';g.fillText('Score '+score,16,30);
+  g.textAlign='right';g.fillText('Lives '+Math.max(lives,0),784,30);
+  if(state!=='play'){
+    g.fillStyle='#1d2147cc';g.fillRect(0,0,800,400);g.fillStyle='#ffd52e';g.textAlign='center';
+    g.font='800 52px system-ui';g.fillText(state==='over'?'Game over':'Zap Hop',400,180);
+    g.fillStyle='#fff';g.font='22px system-ui';
+    g.fillText((state==='over'?'You scored '+score+'. ':'')+'Press Jump to play',400,230);
+  }
+}
+const map={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',' ':'j',ArrowUp:'j',w:'j',z:'z',x:'z'};
+function down(k){if(k==='j'&&!keys.j)jump();keys[k]=true}
+addEventListener('keydown',e=>{const k=map[e.key.length>1?e.key:e.key.toLowerCase()];if(k){e.preventDefault();down(k)}});
+addEventListener('keyup',e=>{keys[map[e.key.length>1?e.key:e.key.toLowerCase()]]=false});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+for(const b of document.querySelectorAll('button')){
+  b.onpointerdown=e=>{e.preventDefault();down(b.dataset.k)};
+  b.onpointerup=b.onpointercancel=b.onpointerleave=()=>keys[b.dataset.k]=false;
+}
+document.getElementById('c').onpointerdown=()=>{if(state!=='play')jump()};
+reset();grow();
+let last=0,acc=0;
+function loop(now){
+  acc+=Math.min(now-last,100);last=now;
+  while(acc>=16.67){step();acc-=16.67}
+  draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
 </body>
-
 </html>
