@@ -24,15 +24,22 @@ p{margin:0;font-size:14px;text-align:center;padding:0 12px}
 <script>
 const g=document.getElementById('c').getContext('2d'),keys={};
 let p,plats,foes,bolts,cam,end,score,lives,state='start',t=0,cool=0,held=false;
-function reset(){
+let level=1,goal,len,wait=0;
+function reset(){level=1;score=0;lives=3;build()}
+function build(){
+  goal=null;len=3000+(level-1)*2000;
   p={x:60,y:200,vx:0,vy:0,face:1,on:false,safe:0,jumps:0};
-  plats=[{x:0,y:340,w:500}];foes=[];bolts=[];cam=0;end=500;score=0;lives=3;
+  plats=[{x:0,y:340,w:500}];foes=[];bolts=[];cam=0;end=500;
 }
 function grow(){
-  while(end<cam+1600){
+  while(!goal&&end<cam+1600){
+    if(end>=len){const x=end+90;plats.push({x,y:330,w:800});goal={x:x+450,y:330};end=x+800;break}
     const x=end+70+Math.random()*60,w=240+Math.random()*260,y=290+Math.random()*60;
     plats.push({x,y,w});end=x+w;
-    foes.push({x:x+w*.7,y,min:x+20,max:x+w-20,v:-1-Math.min(score/400,1.5)});
+    for(let i=0;i<(level>1&&w>360?2:1);i++){
+      const type=Math.floor(Math.random()*Math.min(level*2-1,4));
+      foes.push({type,hp:type===3?2:1,x:x+w*(.7-i*.3),y,base:y,min:x+20,max:x+w-20,v:(-1-Math.min(level*.3,1.5))*(type===3?.5:1)});
+    }
     if(Math.random()<.5)plats.push({x:x+60,y:y-95,w:100});
   }
 }
@@ -43,12 +50,16 @@ function hurt(fell){
   if(fell){const q=plats.find(q=>q.x+q.w>cam+100&&q.y>250);p.x=Math.max(q.x+30,cam+20);p.y=q.y-80;p.vy=0}
 }
 function jump(){
-  if(state!=='play'){reset();state='play';return}
+  if(state!=='play'){
+    if(wait>0)return;
+    if(state==='won'){level++;build()}else reset();
+    state='play';return;
+  }
   if(p.jumps<2){p.vy=p.jumps?-9:-11;p.jumps++;p.on=false}
 }
 function zap(){if(state==='play'&&cool<=0){bolts.push({x:p.x+p.face*18,y:p.y-22,v:p.face*12,life:40});cool=18}}
 function step(){
-  if(state!=='play')return;
+  if(state!=='play'){wait--;return}
   t++;cool--;p.safe--;
   if(keys.z)zap();
   p.vx=((keys.r?1:0)-(keys.l?1:0))*4.5;
@@ -61,12 +72,15 @@ function step(){
   for(const b of bolts){b.x+=b.v;b.life--}
   for(const f of foes){
     f.x+=f.v;if(f.x<f.min||f.x>f.max)f.v*=-1;
-    for(const b of bolts)if(b.life>0&&Math.abs(b.x-f.x)<24&&Math.abs(b.y-(f.y-14))<26){f.dead=true;b.life=0;score+=10}
+    if(f.type===1)f.y=f.base-40-Math.sin(t/20+f.min)*35;
+    if(f.type===2)f.y=f.base-Math.abs(Math.sin(t/28+f.min))*80;
+    for(const b of bolts)if(b.life>0&&Math.abs(b.x-f.x)<24&&Math.abs(b.y-(f.y-14))<26){b.life=0;if(--f.hp<=0){f.dead=true;score+=10}}
     if(!f.dead&&Math.abs(p.x-f.x)<28&&p.y>f.y-28&&p.y<f.y+20)hurt(false);
   }
   foes=foes.filter(f=>!f.dead&&f.max>cam);bolts=bolts.filter(b=>b.life>0);
   plats=plats.filter(q=>q.x+q.w>cam-50);
   cam=Math.max(cam,p.x-280);grow();
+  if(state==='play'&&goal&&p.x>goal.x-35){state='won';score+=100;wait=45}
 }
 function oval(x,y,rx,ry,c){g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()}
 function hero(x,y){
@@ -74,6 +88,7 @@ function hero(x,y){
   const w=Math.sin(t/8)*2;
   g.lineCap='round';
   for(const [c,l] of [['#e9a800',22],['#ffe680',8]]){g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(x-f*12,y-10);g.bezierCurveTo(x-f*46,y-8,x-f*44+w,y-62,x-f*18+w,y-52);g.stroke()}
+  if(t%12<8){g.strokeStyle='#8ff3ff';g.lineWidth=2;for(const [a,b] of [[-44,-50],[-38,-18],[-20,-66]]){g.beginPath();g.moveTo(x+f*a,y+b);g.lineTo(x+f*(a-7),y+b-1);g.lineTo(x+f*(a-4),y+b-7);g.lineTo(x+f*(a-12),y+b-10);g.stroke()}}
   oval(x-6+s,y-3,8,4,'#b97700');oval(x+9-s,y-3,8,4,'#b97700');
   oval(x,y-16,13,15,'#ffd52e');oval(x+f*4,y-14,7,10,'#fff3c4');
   for(const e of[-3,11]){oval(x+f*e,y-46,5,8,'#ffd52e');oval(x+f*e,y-45,2,5,'#e98a6b');oval(x+f*e,y-55,2,4,'#b97700')}
@@ -91,19 +106,28 @@ function draw(){
   for(let i=-1;i<5;i++){oval(i*260-(cam*.2)%260,420,190,170,'#5a4a8c');oval(i*200-(cam*.5)%200,430,130,110,'#3d3670')}
   g.save();g.translate(-cam,0);
   for(const q of plats){g.fillStyle='#2b2350';g.fillRect(q.x,q.y,q.w,q.y>250?400-q.y:16);g.fillStyle='#5fd39a';g.fillRect(q.x,q.y,q.w,8)}
-  for(const f of foes){oval(f.x,f.y-13,17,13,'#d6455d');oval(f.x+Math.sign(f.v)*14,f.y-15,8,8,'#1d2147');oval(f.x+Math.sign(f.v)*16,f.y-17,2,2,'#fff')}
+  for(const f of foes){
+    const d=Math.sign(f.v),x=f.x,y=f.y;
+    if(f.type===1){const a=Math.sin(t/4)*6;oval(x-13,y-20+a,12,8,'#cdb8ff');oval(x+13,y-20+a,12,8,'#cdb8ff');oval(x,y-14,8,13,'#6b4fb0')}
+    else if(f.type===2){oval(x,y-12,17,12,'#2f9e57');oval(x-7,y-24,6,6,'#2f9e57');oval(x+7,y-24,6,6,'#2f9e57')}
+    else if(f.type===3){oval(x+d*8,y-7,16,7,'#e8c39a');oval(x-d*3,y-18,16,16,f.hp>1?'#3f7fc4':'#9cc4e8');oval(x-d*3,y-18,7,7,'#1d2147')}
+    else{oval(x,y-13,17,13,'#d6455d');oval(x+d*14,y-15,8,8,'#1d2147')}
+    const ex=f.type===0?16:f.type===3?18:f.type===1?3:7,ey=f.type===2?25:f.type===3?10:17;
+    oval(x+d*ex,y-ey,2.5,2.5,'#fff');
+  }
+  if(goal){const x=goal.x,y=goal.y;g.shadowColor='#fff35c';g.shadowBlur=30;oval(x,y-34,28,34,'#ffc61a');g.shadowBlur=0;oval(x,y-58,33,17,'#8a5214');g.fillStyle='#8a5214';g.fillRect(x-3,y-86,7,16);oval(x-10,y-36,5,11,'#fff0a8')}
   g.strokeStyle='#fff35c';g.lineWidth=4;g.shadowColor='#8ff3ff';g.shadowBlur=14;
   for(const b of bolts){const d=Math.sign(b.v);g.beginPath();g.moveTo(b.x-d*30,b.y);for(let i=2;i>=0;i--)g.lineTo(b.x-d*i*10,b.y+(i%2?-8:6)*(t%4<2?1:-1));g.stroke()}
   g.shadowBlur=0;
   if(p.safe<=0||t%10<5)hero(p.x,p.y);
   g.restore();
-  g.fillStyle='#fff';g.font='700 20px system-ui';g.textAlign='left';g.fillText('Score '+score,16,30);
+  g.fillStyle='#fff';g.font='700 20px system-ui';g.textAlign='left';g.fillText('Score '+score+'   Level '+level,16,30);
   g.textAlign='right';g.fillText('Lives '+Math.max(lives,0),784,30);
   if(state!=='play'){
     g.fillStyle='#1d2147cc';g.fillRect(0,0,800,400);g.fillStyle='#ffd52e';g.textAlign='center';
-    g.font='800 52px system-ui';g.fillText(state==='over'?'Game over':'Zap Hop',400,180);
+    g.font='800 52px system-ui';g.fillText(state==='over'?'Game over':state==='won'?'Golden acorn!':'Zap Hop',400,180);
     g.fillStyle='#fff';g.font='22px system-ui';
-    g.fillText((state==='over'?'You scored '+score+'. ':'')+'Press Jump to play',400,230);
+    g.fillText(state==='won'?'Score '+score+'. Press Jump for level '+(level+1):(state==='over'?'You scored '+score+'. ':'')+'Press Jump to play',400,230);
   }
 }
 const map={ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',' ':'j',ArrowUp:'j',w:'j',z:'z',x:'z'};
